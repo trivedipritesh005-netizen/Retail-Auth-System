@@ -1,0 +1,133 @@
+Create a complete authentication system for a Retail Analytics Dashboard web application. The system will later integrate with machine learning modules that analyze CCTV footage from retail stores, so the architecture must be clean, modular, and easy to extend.
+
+Project Requirements:
+
+Landing Page
+Create a homepage that presents two login options:
+
+Admin Login
+
+Staff Login
+
+Each option should appear as a card or button. When clicked, it should redirect the user to the respective login form.
+
+Login Pages
+Create two login forms:
+
+/admin-login
+
+/staff-login
+
+Each form should contain:
+
+Username or Email input field
+
+Password input field
+
+Login button
+
+The UI should be modern, responsive, and minimal with a blue and white theme suitable for a professional analytics dashboard.
+
+Backend Ready Structure
+The code must be structured so backend integration is easy later. Follow these guidelines:
+
+Use REST API endpoints such as:
+
+/api/admin/login
+
+/api/staff/login
+
+The frontend should send POST requests with JSON:
+
+{
+"username": "example_user",
+"password": "example_password"
+}
+
+Add placeholder authentication logic so real authentication and database connections can be added later without changing the frontend.
+
+Role Based Access
+After successful login:
+
+Admin users should be redirected to /admin-dashboard
+
+Staff users should be redirected to /staff-dashboard
+
+Implement role-based routing protection, meaning:
+
+Staff cannot access admin dashboard
+
+Admin cannot access staff-only pages unless authorized
+
+Dashboard Placeholders
+Create simple placeholder pages:
+
+Admin Dashboard
+
+Staff Dashboard
+
+Each dashboard should display:
+
+A navigation bar
+
+Placeholder sections where analytics features will later be added
+
+Example sections for the admin dashboard:
+
+Store Analytics
+
+Heatmap Visualization
+
+Customer Movement Tracking
+
+Reports
+
+Example sections for the staff dashboard:
+
+Live Camera Monitoring
+
+Customer Count
+
+Activity Alerts
+
+Project Structure
+Organize the project so future modules can easily plug in.
+
+Example structure:
+
+frontend/
+
+components/
+
+pages/
+
+services/authService
+
+backend/
+
+routes/authRoutes
+
+controllers/authController
+
+middleware/authMiddleware
+
+Authentication Preparation
+Prepare the system for future:
+
+JWT authentication
+
+session management
+
+database integration (MongoDB or MySQL)
+
+Add comments showing where authentication logic and database queries will be added later.
+
+Code Quality
+
+Write clean and well commented code
+
+Keep UI and API logic separate
+
+Make the system scalable for future modules like customer movement tracking, heatmaps, and retail analytics dashboards.
+
+The final output should run in a browser with mock authentication and working navigation between login pages and dashboards, but designed so that real backend logic can be easily integrated later.
