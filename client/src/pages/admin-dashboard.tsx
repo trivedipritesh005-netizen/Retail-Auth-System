@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { Layout } from "@/components/layout";
 import { CameraFeed } from "@/components/camera-feed";
 import { AlertsPanel } from "@/components/alerts-panel";
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, AreaChart, Area, BarChart, Bar, Legend,
+  XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, AreaChart, Area, BarChart, Bar,
 } from "recharts";
 import {
   TrendingUp, Users, ShoppingBag, Clock, FileText, Download,
-  Video, Settings, BarChart2, Map, Info, X, Play, Pause,
-  AlertTriangle, UserCheck, Zap, ChevronDown, Maximize,
+  Video, Settings, BarChart2, Map, Info, X,
+  UserCheck, Zap, Maximize,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
@@ -99,14 +99,62 @@ export default function AdminDashboard() {
     "Zone F": "Lisa K.",
   });
   const [syncTime, setSyncTime] = useState(50);
+  // Live counts from each camera feed (cause-effect: simulation visuals → metrics)
+  const [liveCounts, setLiveCounts] = useState<Record<string, number>>({});
 
   const effectiveScenario = simulationMode ? scenario : "normal";
 
+  const handleCountUpdate = useCallback((zone: string, count: number) => {
+    setLiveCounts(prev => ({ ...prev, [zone]: count }));
+  }, []);
+
+  // Derived metrics — linked to live simulation counts
+  const totalOccupancy = useMemo(
+    () => Object.values(liveCounts).reduce((a, b) => a + b, 0),
+    [liveCounts],
+  );
+  const checkoutCount = liveCounts["Zone C"] ?? 0;
+  const activeSections = Object.values(liveCounts).filter(c => c > 2).length;
+
+  // Scenario-driven KPI modifiers
+  const kpiValues = useMemo(() => {
+    const s = effectiveScenario;
+    const displayTotal = simulationMode
+      ? (s === "rush" ? 1800 + totalOccupancy * 3 : s === "queue" ? 900 + totalOccupancy * 4 : 600 + totalOccupancy * 6)
+      : 1245;
+    const convRate = s === "rush" ? 18.4 : s === "queue" ? 23.7 : 18.2;
+    const dwell = s === "rush" ? "18m 30s" : s === "queue" ? "34m 50s" : "24m 10s";
+    const queueLen = s === "queue" ? Math.max(checkoutCount, 8) : s === "rush" ? Math.min(checkoutCount + 3, 8) : checkoutCount;
+    return { displayTotal, convRate, dwell, queueLen, activeSections };
+  }, [effectiveScenario, totalOccupancy, checkoutCount, activeSections, simulationMode]);
+
   const kpis = [
-    { key: "visitors", title: "Total Visitors Today", value: scenario === "rush" ? "2,140" : "1,245", trend: "+14.5%", icon: <Users className="text-blue-500 w-5 h-5" /> },
-    { key: "conversion", title: "Conversion Rate", value: scenario === "queue" ? "22.1%" : "18.2%", trend: "+2.1%", icon: <TrendingUp className="text-emerald-500 w-5 h-5" /> },
-    { key: "dwell", title: "Avg. Dwell Time", value: "24m 10s", trend: "-1.5%", trendDown: true, icon: <Clock className="text-orange-500 w-5 h-5" /> },
-    { key: "sections", title: "Active Sections", value: "8 / 12", trend: "Stable", neutral: true, icon: <ShoppingBag className="text-purple-500 w-5 h-5" /> },
+    {
+      key: "visitors", title: "Total Visitors Today",
+      value: kpiValues.displayTotal.toLocaleString(),
+      trend: effectiveScenario === "rush" ? "+42.8%" : effectiveScenario === "queue" ? "+18.3%" : "+14.5%",
+      icon: <Users className="text-blue-500 w-5 h-5" />,
+    },
+    {
+      key: "conversion", title: "Conversion Rate",
+      value: `${kpiValues.convRate}%`,
+      trend: effectiveScenario === "queue" ? "+5.5%" : "+2.1%",
+      icon: <TrendingUp className="text-emerald-500 w-5 h-5" />,
+    },
+    {
+      key: "dwell", title: "Avg. Dwell Time",
+      value: kpiValues.dwell,
+      trend: effectiveScenario === "queue" ? "+43.2%" : effectiveScenario === "rush" ? "-24.0%" : "-1.5%",
+      trendDown: effectiveScenario !== "queue",
+      icon: <Clock className="text-orange-500 w-5 h-5" />,
+    },
+    {
+      key: "sections", title: "Live Occupancy",
+      value: simulationMode ? `${totalOccupancy} persons` : "142 persons",
+      trend: effectiveScenario === "rush" ? "Critical" : effectiveScenario === "queue" ? "High" : "Normal",
+      neutral: true,
+      icon: <ShoppingBag className="text-purple-500 w-5 h-5" />,
+    },
   ];
 
   const TABS: { id: Tab; label: string; icon: any }[] = [
@@ -180,6 +228,31 @@ export default function AdminDashboard() {
         {/* ── TAB: ANALYTICS ── */}
         {activeTab === "analytics" && (
           <div className="space-y-6">
+            {/* Simulation mode info bar */}
+            {simulationMode && (
+              <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-semibold ${
+                effectiveScenario === "rush"
+                  ? "bg-red-50 border-red-200 text-red-800"
+                  : effectiveScenario === "queue"
+                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              }`}>
+                <Zap className="w-4 h-4 shrink-0" />
+                <span>
+                  Simulation Active —{" "}
+                  <span className="font-black">
+                    {effectiveScenario === "rush" ? "Rush Hour" : effectiveScenario === "queue" ? "Queue Build-Up" : "Normal Traffic"}
+                  </span>
+                  . Metrics below are live-linked to camera simulation counts.
+                </span>
+                {simulationMode && totalOccupancy > 0 && (
+                  <span className="ml-auto shrink-0 font-bold">
+                    {totalOccupancy} people tracked across {Object.keys(liveCounts).length} cameras
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* KPI Cards with Explain Insights */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {kpis.map((kpi) => (
@@ -255,7 +328,7 @@ export default function AdminDashboard() {
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
                       <Tooltip contentStyle={{ borderRadius: "12px", border: "none", boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)" }} />
                       <Area type="monotone" dataKey="visitors" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorVisitors)" />
-                      <Line type="monotone" dataKey="conversion" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                      <Area type="monotone" dataKey="conversion" stroke="#10b981" strokeWidth={2} fill="none" dot={{ r: 3 }} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -392,6 +465,7 @@ export default function AdminDashboard() {
                   simulationMode={simulationMode}
                   scenario={effectiveScenario}
                   isAdmin
+                  onCountUpdate={(c) => handleCountUpdate(cam.zone, c)}
                 />
               ))}
             </div>
