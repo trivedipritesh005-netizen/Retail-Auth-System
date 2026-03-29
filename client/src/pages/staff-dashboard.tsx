@@ -1,187 +1,180 @@
+import { useState } from "react";
 import { Layout } from "@/components/layout";
-import { Users, AlertTriangle, CheckCircle2, Video, Maximize2 } from "lucide-react";
-import { motion } from "framer-motion";
+import { CameraFeed } from "@/components/camera-feed";
+import { AlertsPanel } from "@/components/alerts-panel";
+import { Users, AlertTriangle, Video, MapPin, Clock, Lock } from "lucide-react";
+
+// ── Mock Zone Data ──
+const ASSIGNED_ZONES = [
+  { zone: "Zone B", label: "Electronics Dept", staff: "You (Staff)", color: "bg-blue-500" },
+  { zone: "Zone C", label: "Checkout Area", staff: "You (Staff)", color: "bg-emerald-500" },
+];
+
+const CAMERAS = [
+  { id: "A", title: "Main Entrance", zone: "Zone A", count: 45, status: "normal" as const },
+  { id: "B", title: "Electronics Dept", zone: "Zone B", count: 32, status: "warning" as const },
+  { id: "C", title: "Checkout Area", zone: "Zone C", count: 12, status: "normal" as const },
+  { id: "D", title: "Back Aisle", zone: "Zone D", count: 5, status: "normal" as const },
+];
+
+type StaffTimeFilter = "Live" | "Last 10 min";
 
 export default function StaffDashboard() {
+  const [timeFilter, setTimeFilter] = useState<StaffTimeFilter>("Live");
+  const [showReplayBlock, setShowReplayBlock] = useState(false);
+
   return (
     <Layout>
       <div className="space-y-6 pb-12">
-        <div className="flex items-center justify-between">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold text-foreground">Floor Operations</h1>
             <p className="text-muted-foreground mt-1">Live monitoring and immediate action center.</p>
           </div>
           <div className="flex items-center gap-2 bg-emerald-100 text-emerald-700 px-4 py-2 rounded-full font-semibold text-sm border border-emerald-200 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             System Online
           </div>
         </div>
 
-        {/* Real-time Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="glass-card rounded-2xl p-6 flex items-center justify-between border-l-4 border-l-blue-500">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground mb-1">Current Store Occupancy</p>
-              <div className="flex items-baseline gap-2">
-                <h3 className="text-4xl font-black text-foreground">142</h3>
-                <span className="text-sm font-medium text-muted-foreground">/ 300 capacity</span>
+        {/* Quick Stats */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <StatCard icon={<Users className="w-6 h-6 text-blue-600" />} label="Current Occupancy" value="142" sub="/ 300 capacity" color="blue" />
+          <StatCard icon={<AlertTriangle className="w-6 h-6 text-orange-600" />} label="Active Alerts" value="3" sub="2 unresolved" color="orange" />
+          <StatCard icon={<MapPin className="w-6 h-6 text-purple-600" />} label="Your Zones" value="2" sub="Zones B & C" color="purple" />
+          <StatCard icon={<Clock className="w-6 h-6 text-slate-600" />} label="Your Shift" value="6h 14m" sub="On duty" color="slate" />
+        </div>
+
+        {/* Assigned Zones */}
+        <div className="glass-card rounded-2xl p-5">
+          <h3 className="font-bold text-sm mb-3 flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-primary" /> Your Assigned Zones
+          </h3>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {ASSIGNED_ZONES.map((z) => (
+              <div key={z.zone} className="flex items-center gap-3 p-3 rounded-xl bg-secondary/30 border border-border/50">
+                <div className={`w-3 h-8 ${z.color} rounded-full`} />
+                <div>
+                  <p className="text-sm font-bold">{z.label}</p>
+                  <p className="text-xs text-muted-foreground">{z.zone} · {z.staff}</p>
+                </div>
               </div>
-            </div>
-            <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center">
-              <Users className="w-8 h-8 text-blue-600" />
-            </div>
-          </div>
-          
-          <div className="glass-card rounded-2xl p-6 flex items-center justify-between border-l-4 border-l-orange-500">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground mb-1">Items Requiring Attention</p>
-              <h3 className="text-4xl font-black text-foreground">3</h3>
-            </div>
-            <div className="w-16 h-16 bg-orange-50 rounded-2xl flex items-center justify-center">
-              <AlertTriangle className="w-8 h-8 text-orange-600" />
-            </div>
+            ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* Live Camera Feeds */}
+        {/* Main Grid: Cameras + Alerts */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Camera Section */}
           <div className="lg:col-span-2 space-y-4">
-            <h3 className="text-lg font-bold flex items-center gap-2">
-              <Video className="w-5 h-5" /> Live Camera Feeds
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <CameraFeed title="Main Entrance (Zone A)" count={45} status="normal" />
-              <CameraFeed title="Electronics Dept (Zone B)" count={32} status="warning" />
-              <CameraFeed title="Checkout Area (Zone C)" count={12} status="normal" />
-              <CameraFeed title="Back Aisle (Zone D)" count={5} status="normal" />
-            </div>
-          </div>
-
-          {/* Activity Alerts Sidebar */}
-          <div className="glass-card rounded-2xl p-0 overflow-hidden flex flex-col h-[600px]">
-            <div className="p-4 border-b border-border bg-secondary/30 flex justify-between items-center">
-              <h3 className="font-bold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-orange-500" /> Activity Alerts
+            {/* Camera header with Time Filter */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <Video className="w-4 h-4" /> Live Camera Feeds
               </h3>
-              <span className="text-xs bg-black text-white px-2 py-1 rounded-full font-bold">New</span>
+              <div className="flex items-center gap-2">
+                {(["Live", "Last 10 min"] as StaffTimeFilter[]).map((tf) => (
+                  <button
+                    key={tf}
+                    onClick={() => setTimeFilter(tf)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+                      timeFilter === tf
+                        ? "bg-primary text-white border-primary"
+                        : "bg-white border-border text-muted-foreground hover:bg-secondary/50"
+                    }`}
+                    data-testid={`btn-staff-time-${tf.replace(/\s/g, "-")}`}
+                  >
+                    {tf === "Live" && <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1 animate-pulse" />}
+                    {tf}
+                  </button>
+                ))}
+                {/* Restricted replay hint */}
+                <button
+                  onClick={() => setShowReplayBlock(!showReplayBlock)}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-border text-muted-foreground hover:bg-secondary/50 transition-colors"
+                  data-testid="btn-staff-full-replay"
+                >
+                  <Lock className="w-3 h-3" /> Full Replay
+                </button>
+              </div>
             </div>
-            
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              <AlertItem 
-                title="Crowd forming at Electronics" 
-                time="Just now" 
-                type="warning" 
-                desc="Zone B density exceeded threshold. Staff assistance recommended." 
-              />
-              <AlertItem 
-                title="Checkout queue length" 
-                time="5m ago" 
-                type="info" 
-                desc="Queue exceeds 5 persons. Consider opening another register." 
-              />
-              <AlertItem 
-                title="Spill detected in Aisle 4" 
-                time="12m ago" 
-                type="critical" 
-                desc="Maintenance required immediately in Zone D." 
-              />
-              <AlertItem 
-                title="Entrance cleared" 
-                time="25m ago" 
-                type="success" 
-                desc="Main entrance flow returned to normal levels." 
-              />
+
+            {/* Access Restricted banner */}
+            {showReplayBlock && (
+              <div className="flex items-center gap-3 p-3 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600">
+                <Lock className="w-4 h-4 shrink-0 text-slate-500" />
+                <p><span className="font-bold">Access Restricted – Admin Only.</span> Full replay and historical data analysis require Admin privileges. You can access the last 10 minutes via the time filter above.</p>
+              </div>
+            )}
+
+            {/* Camera Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {CAMERAS.map((cam) => (
+                <CameraFeed
+                  key={cam.id}
+                  title={cam.title}
+                  zone={cam.zone}
+                  count={cam.count}
+                  status={cam.status}
+                  showMovementPathToggle
+                  defaultMovementPath={false}
+                  timeFilter={timeFilter}
+                />
+              ))}
             </div>
           </div>
 
+          {/* Alerts Panel */}
+          <div className="glass-card rounded-2xl overflow-hidden flex flex-col" style={{ minHeight: 520 }}>
+            <AlertsPanel role="staff" assignedZone="Zone B" />
+          </div>
+        </div>
+
+        {/* Restricted Feature Notice */}
+        <div className="glass-card rounded-2xl p-5 border border-border/50">
+          <h3 className="font-bold text-sm text-muted-foreground mb-3 flex items-center gap-2">
+            <Lock className="w-4 h-4" /> Admin-Only Features
+          </h3>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {[
+              "Store Analytics & Heatmaps",
+              "Zone Configuration Tool",
+              "Conversion Rate Analytics",
+              "Staff Assignment Settings",
+              "Full Replay & Historical Data",
+              "Simulation Mode Control",
+            ].map((feat) => (
+              <div key={feat} className="flex items-center gap-2 p-2.5 rounded-lg bg-secondary/40 text-sm text-muted-foreground">
+                <Lock className="w-3 h-3 shrink-0" />
+                {feat}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </Layout>
   );
 }
 
-function CameraFeed({ title, count, status }: { title: string, count: number, status: 'normal' | 'warning' }) {
+function StatCard({ icon, label, value, sub, color }: any) {
+  const border = {
+    blue: "border-l-blue-500",
+    orange: "border-l-orange-500",
+    purple: "border-l-purple-500",
+    slate: "border-l-slate-400",
+  }[color] ?? "border-l-primary";
+
   return (
-    <div className="rounded-2xl overflow-hidden border border-border shadow-sm group relative">
-      {/* Mock Video Container */}
-      <div className="aspect-video bg-slate-900 relative">
-        {/* Mock visual noise/texture for camera effect */}
-        <div className="absolute inset-0 opacity-10 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0IiBoZWlnaHQ9IjQiPgo8cmVjdCB3aWR0aD0iNCIgaGVpZ2h0PSI0IiBmaWxsPSIjZmZmIiAvPgo8cmVjdCB3aWR0aD0iMSIgaGVpZ2h0PSIxIiBmaWxsPSIjMDAwIiAvPgo8L3N2Zz4=')]"></div>
-        
-        {/* Abstract shapes representing people */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-30">
-           <div className="w-full h-full flex flex-wrap gap-4 p-8 justify-center items-center">
-             {Array.from({length: Math.min(count, 8)}).map((_, i) => (
-                <div key={i} className="w-8 h-12 bg-white/20 rounded-full blur-[2px]"></div>
-             ))}
-           </div>
-        </div>
-
-        {/* Overlays */}
-        <div className="absolute top-3 left-3 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,1)]"></span>
-          <span className="text-xs font-mono font-bold text-white/90 drop-shadow-md">LIVE REC</span>
-        </div>
-        <div className="absolute top-3 right-3 text-xs font-mono text-white/70">
-          {new Date().toLocaleTimeString()}
-        </div>
-        
-        {/* Expand button (decorative) */}
-        <button className="absolute bottom-3 right-3 p-1.5 bg-black/50 hover:bg-black/80 rounded-md text-white/80 transition-colors opacity-0 group-hover:opacity-100">
-          <Maximize2 className="w-4 h-4" />
-        </button>
+    <div className={`glass-card rounded-2xl p-4 border-l-4 ${border} flex items-center justify-between gap-3`}>
+      <div>
+        <p className="text-xs font-medium text-muted-foreground mb-1">{label}</p>
+        <h3 className="text-2xl font-black text-foreground">{value}</h3>
+        <p className="text-xs text-muted-foreground">{sub}</p>
       </div>
-
-      {/* Info Bar */}
-      <div className="bg-card p-3 flex items-center justify-between">
-        <h4 className="font-semibold text-sm truncate">{title}</h4>
-        <div className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-bold ${
-          status === 'warning' ? 'bg-orange-100 text-orange-700' : 'bg-secondary text-secondary-foreground'
-        }`}>
-          <Users className="w-3.5 h-3.5" /> {count}
-        </div>
+      <div className="w-12 h-12 bg-secondary/60 rounded-xl flex items-center justify-center shrink-0">
+        {icon}
       </div>
     </div>
-  )
-}
-
-function AlertItem({ title, time, desc, type }: { title: string, time: string, desc: string, type: 'warning' | 'critical' | 'info' | 'success' }) {
-  const colors = {
-    warning: "bg-orange-50 border-orange-200 text-orange-800",
-    critical: "bg-red-50 border-red-200 text-red-800",
-    info: "bg-blue-50 border-blue-200 text-blue-800",
-    success: "bg-emerald-50 border-emerald-200 text-emerald-800",
-  }
-  
-  const iconColor = {
-    warning: "text-orange-500",
-    critical: "text-red-500",
-    info: "text-blue-500",
-    success: "text-emerald-500",
-  }
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      className={`p-3 rounded-xl border ${colors[type]} relative overflow-hidden`}
-    >
-      <div className="flex justify-between items-start mb-1">
-        <h4 className="font-bold text-sm flex items-center gap-1.5">
-          {type === 'success' ? <CheckCircle2 className={`w-4 h-4 ${iconColor[type]}`} /> : <AlertTriangle className={`w-4 h-4 ${iconColor[type]}`} />}
-          {title}
-        </h4>
-        <span className="text-[10px] font-semibold opacity-60 whitespace-nowrap">{time}</span>
-      </div>
-      <p className="text-xs opacity-80 mt-1 leading-relaxed">{desc}</p>
-      
-      {/* Action button for actionable alerts */}
-      {(type === 'warning' || type === 'critical') && (
-        <button className="mt-3 text-xs font-bold bg-white/50 hover:bg-white/80 px-3 py-1.5 rounded-lg transition-colors w-full border border-black/5">
-          Acknowledge & Resolve
-        </button>
-      )}
-    </motion.div>
-  )
+  );
 }

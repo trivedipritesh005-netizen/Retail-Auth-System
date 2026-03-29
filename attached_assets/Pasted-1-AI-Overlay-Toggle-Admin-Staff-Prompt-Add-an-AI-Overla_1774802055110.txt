@@ -1,0 +1,178 @@
+1. AI Overlay Toggle (Admin + Staff)
+Prompt
+
+Add an AI Overlay Toggle feature to all live camera feeds for both Admin and Staff dashboards. Each camera card should include a toggle switch labeled “Raw View” and “AI View”.
+
+In Raw View, display the normal CCTV video.
+In AI View, overlay the following on top of the video using a canvas or layered div:
+
+bounding boxes around detected people
+unique IDs for each person (e.g., ID 1, ID 2)
+zone labels (e.g., Zone A, Checkout Area)
+queue count indicator if applicable
+
+The toggle should switch instantly without reloading the page. This feature should be available in:
+
+Staff Dashboard → Live Feed section
+Admin Dashboard → Live Camera section
+🔥 2. Zone Configuration Tool (Admin Only)
+Prompt
+
+Add a Zone Configuration Tool accessible only to Admin users under a “Settings” or “Zone Editor” section.
+
+The tool should allow the admin to:
+
+select a camera feed
+draw rectangular zones on top of the video using mouse drag
+assign a name to each zone (e.g., Entrance, Electronics, Checkout)
+edit or delete existing zones
+
+Store these zones in state or backend and use them for analytics such as zone occupancy, dwell time, and heatmaps.
+
+Staff users should not see or access this feature.
+
+🔥 3. Replay + Time Filter (Admin Full, Staff Limited)
+Prompt
+
+Add a Time Filter and Replay feature.
+
+For Admin Dashboard:
+
+Provide options like “Live”, “Last 1 Hour”, “Today”, and “Custom Range”
+When a time range is selected, update:
+video playback (use mock or recorded data if needed)
+analytics charts (footfall, queue, dwell time)
+
+For Staff Dashboard:
+
+Either restrict this feature OR
+Provide a limited replay option (last 5–10 minutes only)
+
+Ensure role-based access so Admin has full control while Staff has limited or no access.
+
+🔥 4. Smart Alerts System (Both, Staff Focus)
+Prompt
+
+Enhance the existing Alerts Panel for both Admin and Staff dashboards.
+
+Add the following features:
+
+severity levels (Low, Medium, High) with color coding (green, yellow, red)
+timestamps for each alert
+“Acknowledge & Resolve” button
+optional sound notification for high severity alerts
+auto-escalation if not acknowledged within a set time
+
+Staff Dashboard:
+
+alerts should be highly visible and prioritized
+
+Admin Dashboard:
+
+alerts should appear as a summary panel with history
+🔥 5. Movement Path Visualization (Admin + Optional Staff)
+Prompt
+
+Add a Movement Path Visualization feature on camera feeds.
+
+Using tracking data, draw lines or trails showing how each customer moves across the store.
+
+Requirements:
+
+each path should be tied to a unique person ID
+paths should fade over time
+use different colors for different customers
+
+Availability:
+
+Admin Dashboard → enabled by default
+Staff Dashboard → optional toggle to enable/disable
+🔥 6. Explain Insights Feature (Admin Only)
+Prompt
+
+Add an “Explain Insight” feature to analytics cards in the Admin Dashboard.
+
+Each metric (e.g., queue length, dwell time, footfall) should have an info icon or button.
+
+When clicked, show a tooltip or modal with:
+
+a simple explanation of the metric
+what it means in business terms
+a suggested action (e.g., “Queue is high, consider opening another counter”)
+
+This feature should only be visible to Admin users and not available to Staff.
+
+🔥 7. Staff Assignment System (Admin Control, Staff View)
+Prompt
+
+Add a Staff Assignment feature in the Admin Dashboard under Settings.
+
+Admin should be able to:
+
+assign staff members to specific zones (e.g., Zone B → John)
+view which staff is responsible for each zone
+
+Modify the Alerts system so that each alert shows the responsible staff member.
+
+In the Staff Dashboard:
+
+display a small section showing “Assigned Zones”
+show alerts related only to their assigned zones
+🔥 8. Conversion Rate Analytics (Admin Only)
+Prompt
+
+Add Conversion Rate Analytics to the Admin Dashboard.
+
+Calculate conversion as:
+Conversion Rate = (Number of Purchases / Number of Visitors)
+
+Use mock or sample data for purchases.
+
+Display:
+
+conversion percentage
+trend graph over time
+comparison with previous day/week
+
+This feature should only be visible in the Admin Analytics section and hidden from Staff users.
+
+🔥 9. Multi-Camera Synchronized View (Both)
+Prompt
+
+Implement a Multi-Camera Synchronized View feature.
+
+Allow users to view multiple camera feeds simultaneously in a grid layout.
+
+Add a global timeline slider that synchronizes all camera feeds to the same timestamp.
+
+Availability:
+
+Staff Dashboard → for live monitoring
+Admin Dashboard → for analysis across zones
+🔥 10. Simulation Mode (Admin Control, Hidden from Staff)
+Prompt
+
+Add a Simulation Mode feature for demonstration purposes.
+
+Admin Dashboard should include a toggle: “Simulation Mode ON/OFF”
+
+Provide predefined scenarios such as:
+
+Normal Traffic
+Rush Hour
+Queue Build-Up
+
+Each scenario should simulate:
+
+changes in visitor count
+queue formation
+alerts triggering
+movement patterns
+
+Staff Dashboard should NOT show that simulation is active and should behave as if the system is live.
+
+🎯 Final Tip (Use This Prompt Also)
+
+Paste this once to enforce role behavior:
+
+Implement strict role-based access control across the application. Admin users should have access to analytics, reports, settings, and configuration tools. Staff users should only have access to live monitoring, alerts, and basic metrics. Any restricted feature accessed by staff should show “Access Restricted – Admin Only”.
