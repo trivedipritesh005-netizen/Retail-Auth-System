@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, Bell, BellOff, Clock, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 type Severity = "low" | "medium" | "high";
 type Scenario = "normal" | "rush" | "queue";
 
 interface Alert {
   id: number;
+  backendId?: number;   // set when alert originated from the backend API
   title: string;
   desc: string;
   severity: Severity;
@@ -15,6 +18,19 @@ interface Alert {
   assignedStaff?: string;
   escalated?: boolean;
   zone?: string;
+}
+
+interface BackendAlert {
+  id: number;
+  title: string;
+  description: string;
+  severity: string;
+  zoneName: string | null;
+  assignedStaff: string | null;
+  acknowledged: boolean;
+  resolved: boolean;
+  escalated: boolean;
+  createdAt: string;
 }
 
 // ── Scenario-specific alert pools ─────────────────────────────────────
@@ -101,20 +117,69 @@ interface AlertsPanelProps {
   compact?: boolean;
 }
 
+function backendToLocal(ba: BackendAlert): Alert {
+  return {
+    id:            _nextAlertId++,
+    backendId:     ba.id,
+    title:         ba.title,
+    desc:          ba.description,
+    severity:      (ba.severity as Severity) || "low",
+    timestamp:     new Date(ba.createdAt),
+    acknowledged:  ba.acknowledged || ba.resolved,
+    escalated:     ba.escalated,
+    zone:          ba.zoneName ?? undefined,
+    assignedStaff: ba.assignedStaff ?? undefined,
+  };
+}
+
 export function AlertsPanel({ role, scenario = "normal", assignedZone, compact = false }: AlertsPanelProps) {
-  const [alerts, setAlerts] = useState<Alert[]>(() => buildAlerts(scenario));
+  const [alerts, setAlerts]       = useState<Alert[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [filter, setFilter] = useState<Severity | "all">("all");
-  const prevScenarioRef = useRef(scenario);
+  const [filter, setFilter]       = useState<Severity | "all">("all");
+  const prevScenarioRef           = useRef(scenario);
+  const backendSeedDoneRef        = useRef(false);
+
+  // Load real alerts from backend
+  const { data: backendAlerts } = useQuery<BackendAlert[]>({ queryKey: ["/api/alerts"] });
+
+  // Persist acknowledge to backend
+  const ackMutation = useMutation({
+    mutationFn: (backendId: number) => apiRequest("PATCH", `/api/alerts/${backendId}/acknowledge`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/alerts"] }),
+  });
+
+  // Seed alerts once backend data arrives
+  useEffect(() => {
+    if (!backendAlerts || backendSeedDoneRef.current) return;
+    backendSeedDoneRef.current = true;
+    if (scenario === "normal") {
+      // Merge backend data with the local pool for normal scenario
+      const fromBackend = backendAlerts.filter(a => !a.resolved).map(backendToLocal);
+      setAlerts(fromBackend.length > 0 ? fromBackend : buildAlerts("normal"));
+    } else {
+      setAlerts(buildAlerts(scenario));
+    }
+  }, [backendAlerts, scenario]);
+
+  // Initial local build if backend is slow
+  useEffect(() => {
+    if (!backendSeedDoneRef.current) setAlerts(buildAlerts(scenario));
+  }, []); // eslint-disable-line
 
   // Rebuild alerts whenever scenario changes
   useEffect(() => {
     if (prevScenarioRef.current !== scenario) {
       prevScenarioRef.current = scenario;
-      setAlerts(buildAlerts(scenario));
+      backendSeedDoneRef.current = false;
+      if (scenario === "normal" && backendAlerts) {
+        const fromBackend = backendAlerts.filter(a => !a.resolved).map(backendToLocal);
+        setAlerts(fromBackend.length > 0 ? fromBackend : buildAlerts("normal"));
+      } else {
+        setAlerts(buildAlerts(scenario));
+      }
       setFilter("all");
     }
-  }, [scenario]);
+  }, [scenario, backendAlerts]);
 
   // Auto-inject new live alerts over time in rush/queue
   useEffect(() => {
@@ -154,7 +219,11 @@ export function AlertsPanel({ role, scenario = "normal", assignedZone, compact =
   }, []);
 
   const acknowledge = (id: number) => {
-    setAlerts(prev => prev.map(a => a.id === id ? { ...a, acknowledged: true, escalated: false } : a));
+    setAlerts(prev => prev.map(a => {
+      if (a.id !== id) return a;
+      if (a.backendId) ackMutation.mutate(a.backendId);
+      return { ...a, acknowledged: true, escalated: false };
+    }));
   };
 
   const filteredAlerts = (() => {

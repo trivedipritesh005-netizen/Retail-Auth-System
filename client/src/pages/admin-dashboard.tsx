@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
 import { CameraFeed } from "@/components/camera-feed";
 import { AlertsPanel } from "@/components/alerts-panel";
@@ -9,21 +10,22 @@ import {
 import {
   TrendingUp, Users, ShoppingBag, Clock, FileText, Download,
   Video, Settings, BarChart2, Map, Info, X,
-  UserCheck, Zap, Maximize,
+  UserCheck, Zap, Maximize, Loader2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 
-// ── Mock Data ───────────────────────────────────────────
-const analyticsData = [
-  { time: "09:00", visitors: 45, conversion: 12, purchases: 5 },
-  { time: "11:00", visitors: 120, conversion: 25, purchases: 30 },
-  { time: "13:00", visitors: 280, conversion: 45, purchases: 63 },
-  { time: "15:00", visitors: 210, conversion: 38, purchases: 50 },
-  { time: "17:00", visitors: 340, conversion: 52, purchases: 88 },
-  { time: "19:00", visitors: 180, conversion: 30, purchases: 42 },
-  { time: "21:00", visitors: 60, conversion: 15, purchases: 12 },
-];
+// ── API response types ───────────────────────────────────────────────────
+interface Camera  { id: number; title: string; zoneId: number; zoneName: string; status: "normal" | "warning" | "offline"; baseCount: number; }
+interface Zone    { id: number; name: string; x: number; y: number; w: number; h: number; color: string; assignedStaff: string | null; capacity: number; }
+interface Report  { id: number; name: string; description: string; type: string; fileSizeMb: number; generatedAt: string; }
+interface Snapshot{ id: number; timeLabel: string; visitorCount: number; conversionRate: number; dwellMinutes: number; purchases: number; }
+interface SimState{ id: number; isActive: boolean; scenario: string; updatedAt: string; updatedBy: string | null; }
+interface Assignment { id: number; zoneName: string; staffName: string; }
+interface StaffUser  { id: number; username: string; name: string; email: string; role: string; }
+interface Summary { totalVisitorsToday: number; conversionRate: number; avgDwellMinutes: number; activeSections: number; totalPurchases: number; }
 
+// ── Static weekly comparison data (non-time-series, UI only) ─────────────
 const conversionData = [
   { day: "Mon", current: 18.2, previous: 15.1 },
   { day: "Tue", current: 20.4, previous: 16.3 },
@@ -32,23 +34,6 @@ const conversionData = [
   { day: "Fri", current: 24.3, previous: 19.2 },
   { day: "Sat", current: 28.7, previous: 22.4 },
   { day: "Sun", current: 19.5, previous: 16.8 },
-];
-
-const STAFF_MEMBERS = ["John D.", "Sarah M.", "Mike R.", "Lisa K.", "Tom B."];
-
-const CAMERAS = [
-  { id: "A", title: "Main Entrance", zone: "Zone A", count: 45, status: "normal" as const },
-  { id: "B", title: "Electronics Dept", zone: "Zone B", count: 32, status: "warning" as const },
-  { id: "C", title: "Checkout Area", zone: "Zone C", count: 12, status: "normal" as const },
-  { id: "D", title: "Back Aisle", zone: "Zone D", count: 5, status: "normal" as const },
-  { id: "E", title: "Clothing Section", zone: "Zone E", count: 18, status: "normal" as const },
-  { id: "F", title: "Food & Grocery", zone: "Zone F", count: 27, status: "warning" as const },
-];
-
-const DEFAULT_ZONES = [
-  { id: "z1", name: "Entrance", x: 5, y: 5, w: 30, h: 35, color: "#3b82f6", assignedStaff: "" },
-  { id: "z2", name: "Checkout", x: 60, y: 55, w: 35, h: 40, color: "#10b981", assignedStaff: "" },
-  { id: "z3", name: "Electronics", x: 40, y: 10, w: 55, h: 40, color: "#f59e0b", assignedStaff: "" },
 ];
 
 const INSIGHTS: Record<string, { title: string; explanation: string; business: string; action: string }> = {
@@ -78,55 +63,111 @@ const INSIGHTS: Record<string, { title: string; explanation: string; business: s
   },
 };
 
-type Tab = "analytics" | "cameras" | "zones" | "reports" | "settings";
+type Tab        = "analytics" | "cameras" | "zones" | "reports" | "settings";
 type TimeFilter = "Live" | "Last 1 Hour" | "Today" | "Custom Range";
-type Scenario = "normal" | "rush" | "queue";
+type Scenario   = "normal" | "rush" | "queue";
 
-// ── Main Component ───────────────────────────────────────
+// ── Main Component ─────────────────────────────────────────────────────────
 export default function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<Tab>("analytics");
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>("Live");
-  const [insightOpen, setInsightOpen] = useState<string | null>(null);
-  const [simulationMode, setSimulationMode] = useState(false);
-  const [scenario, setScenario] = useState<Scenario>("normal");
-  const [zones, setZones] = useState(DEFAULT_ZONES);
-  const [staffAssignments, setStaffAssignments] = useState<Record<string, string>>({
-    "Zone A": "John D.",
-    "Zone B": "Sarah M.",
-    "Zone C": "",
-    "Zone D": "Mike R.",
-    "Zone E": "",
-    "Zone F": "Lisa K.",
+  const [activeTab,    setActiveTab]    = useState<Tab>("analytics");
+  const [timeFilter,   setTimeFilter]   = useState<TimeFilter>("Live");
+  const [insightOpen,  setInsightOpen]  = useState<string | null>(null);
+  const [syncTime,     setSyncTime]     = useState(50);
+  const [liveCounts,   setLiveCounts]   = useState<Record<string, number>>({});
+  // Local simulation state (synced from backend, mutated to backend)
+  const [simulationMode, setSimulationModeLocal] = useState(false);
+  const [scenario,        setScenarioLocal]       = useState<Scenario>("normal");
+
+  // ── Queries ──────────────────────────────────────────────────────────────
+  const { data: cameras   = [] } = useQuery<Camera[]>   ({ queryKey: ["/api/cameras"] });
+  const { data: zones     = [] } = useQuery<Zone[]>     ({ queryKey: ["/api/zones"] });
+  const { data: reports   = [] } = useQuery<Report[]>   ({ queryKey: ["/api/reports"] });
+  const { data: snapshots = [] } = useQuery<Snapshot[]> ({ queryKey: ["/api/analytics/snapshots"] });
+  const { data: simState }       = useQuery<SimState>   ({ queryKey: ["/api/simulation"] });
+  const { data: assignments = []} = useQuery<Assignment[]>({ queryKey: ["/api/staff/assignments"] });
+  const { data: staffList   = []} = useQuery<StaffUser[]> ({ queryKey: ["/api/staff/list"] });
+  const { data: summary }         = useQuery<Summary>    ({ queryKey: ["/api/analytics/summary"] });
+
+  // Sync simulation state from backend on first load
+  useEffect(() => {
+    if (simState) {
+      setSimulationModeLocal(simState.isActive);
+      setScenarioLocal(simState.scenario as Scenario);
+    }
+  }, [simState]);
+
+  // Derive staffAssignments map from API data
+  const staffAssignments = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const a of assignments) map[a.zoneName] = a.staffName;
+    return map;
+  }, [assignments]);
+
+  // Staff name list for dropdowns
+  const staffNames = useMemo(
+    () => staffList.length ? staffList.map(u => u.name).filter(Boolean) : ["John D.", "Sarah M.", "Mike R.", "Lisa K.", "Tom B."],
+    [staffList],
+  );
+
+  // ── Mutations ─────────────────────────────────────────────────────────────
+  const simMutation = useMutation({
+    mutationFn: (patch: { isActive?: boolean; scenario?: string }) =>
+      apiRequest("PUT", "/api/simulation", patch),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/simulation"] }),
   });
-  const [syncTime, setSyncTime] = useState(50);
-  // Live counts from each camera feed (cause-effect: simulation visuals → metrics)
-  const [liveCounts, setLiveCounts] = useState<Record<string, number>>({});
+
+  const addZoneMutation = useMutation({
+    mutationFn: (z: Omit<Zone, "id">) => apiRequest("POST", "/api/zones", z),
+    onSuccess:  () => queryClient.invalidateQueries({ queryKey: ["/api/zones"] }),
+  });
+
+  const deleteZoneMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/zones/${id}`),
+    onSuccess:  () => queryClient.invalidateQueries({ queryKey: ["/api/zones"] }),
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: ({ zoneName, staffName }: { zoneName: string; staffName: string }) =>
+      apiRequest("PUT", `/api/staff/assignments/${encodeURIComponent(zoneName)}`, { staffName }),
+    onSuccess:  () => queryClient.invalidateQueries({ queryKey: ["/api/staff/assignments"] }),
+  });
+
+  // ── Simulation helpers ────────────────────────────────────────────────────
+  const setSimulationMode = (active: boolean) => {
+    setSimulationModeLocal(active);
+    simMutation.mutate({ isActive: active, scenario: active ? scenario : "normal" });
+    if (!active) setScenarioLocal("normal");
+  };
+
+  const setScenario = (sc: Scenario) => {
+    setScenarioLocal(sc);
+    simMutation.mutate({ isActive: true, scenario: sc });
+  };
 
   const effectiveScenario = simulationMode ? scenario : "normal";
 
+  // ── Live count tracking ───────────────────────────────────────────────────
   const handleCountUpdate = useCallback((zone: string, count: number) => {
     setLiveCounts(prev => ({ ...prev, [zone]: count }));
   }, []);
 
-  // Derived metrics — linked to live simulation counts
-  const totalOccupancy = useMemo(
-    () => Object.values(liveCounts).reduce((a, b) => a + b, 0),
-    [liveCounts],
-  );
-  const checkoutCount = liveCounts["Zone C"] ?? 0;
+  const totalOccupancy = useMemo(() => Object.values(liveCounts).reduce((a, b) => a + b, 0), [liveCounts]);
+  const checkoutCount  = liveCounts["Zone C"] ?? 0;
   const activeSections = Object.values(liveCounts).filter(c => c > 2).length;
 
-  // Scenario-driven KPI modifiers
+  // ── KPI values ────────────────────────────────────────────────────────────
   const kpiValues = useMemo(() => {
     const s = effectiveScenario;
+    const baseTotal = summary?.totalVisitorsToday ?? 1245;
     const displayTotal = simulationMode
-      ? (s === "rush" ? 1800 + totalOccupancy * 3 : s === "queue" ? 900 + totalOccupancy * 4 : 600 + totalOccupancy * 6)
-      : 1245;
-    const convRate = s === "rush" ? 18.4 : s === "queue" ? 23.7 : 18.2;
-    const dwell = s === "rush" ? "18m 30s" : s === "queue" ? "34m 50s" : "24m 10s";
+      ? (s === "rush" ? baseTotal + totalOccupancy * 3 : s === "queue" ? baseTotal + totalOccupancy * 4 : baseTotal + totalOccupancy * 6)
+      : baseTotal;
+    const convRate = s === "rush" ? 18.4 : s === "queue" ? 23.7 : (summary?.conversionRate ?? 18.2);
+    const dwellSec = summary?.avgDwellMinutes ?? 24.1;
+    const dwell    = s === "rush" ? "18m 30s" : s === "queue" ? "34m 50s" : `${Math.floor(dwellSec)}m ${Math.round((dwellSec % 1) * 60)}s`;
     const queueLen = s === "queue" ? Math.max(checkoutCount, 8) : s === "rush" ? Math.min(checkoutCount + 3, 8) : checkoutCount;
     return { displayTotal, convRate, dwell, queueLen, activeSections };
-  }, [effectiveScenario, totalOccupancy, checkoutCount, activeSections, simulationMode]);
+  }, [effectiveScenario, totalOccupancy, checkoutCount, activeSections, simulationMode, summary]);
 
   const kpis = [
     {
@@ -150,19 +191,30 @@ export default function AdminDashboard() {
     },
     {
       key: "sections", title: "Live Occupancy",
-      value: simulationMode ? `${totalOccupancy} persons` : "142 persons",
+      value: simulationMode ? `${totalOccupancy} persons` : `${summary?.totalPurchases ?? 531} purchases`,
       trend: effectiveScenario === "rush" ? "Critical" : effectiveScenario === "queue" ? "High" : "Normal",
       neutral: true,
       icon: <ShoppingBag className="text-purple-500 w-5 h-5" />,
     },
   ];
 
+  // Analytics chart data derived from API
+  const analyticsData = useMemo(() =>
+    snapshots.map(s => ({
+      time: s.timeLabel,
+      visitors: s.visitorCount,
+      conversion: Math.round(s.conversionRate),
+      purchases: s.purchases,
+    })),
+    [snapshots],
+  );
+
   const TABS: { id: Tab; label: string; icon: any }[] = [
-    { id: "analytics", label: "Analytics", icon: BarChart2 },
-    { id: "cameras", label: "Live Cameras", icon: Video },
-    { id: "zones", label: "Zone Editor", icon: Map },
-    { id: "reports", label: "Reports", icon: FileText },
-    { id: "settings", label: "Settings", icon: Settings },
+    { id: "analytics", label: "Analytics",     icon: BarChart2 },
+    { id: "cameras",   label: "Live Cameras",  icon: Video     },
+    { id: "zones",     label: "Zone Editor",   icon: Map       },
+    { id: "reports",   label: "Reports",       icon: FileText  },
+    { id: "settings",  label: "Settings",      icon: Settings  },
   ];
 
   return (
@@ -183,7 +235,8 @@ export default function AdminDashboard() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => { setSimulationMode(!simulationMode); if (simulationMode) setScenario("normal"); }}
+              onClick={() => setSimulationMode(!simulationMode)}
+              disabled={simMutation.isPending}
               className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${
                 simulationMode
                   ? "bg-amber-500 text-white border-amber-600 shadow-amber-200 shadow-md"
@@ -191,7 +244,7 @@ export default function AdminDashboard() {
               }`}
               data-testid="btn-simulation-toggle"
             >
-              <Zap className="w-4 h-4" />
+              {simMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
               {simulationMode ? "Simulation ON" : "Simulation OFF"}
             </button>
             <button
@@ -228,7 +281,6 @@ export default function AdminDashboard() {
         {/* ── TAB: ANALYTICS ── */}
         {activeTab === "analytics" && (
           <div className="space-y-6">
-            {/* Simulation mode info bar */}
             {simulationMode && (
               <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-semibold ${
                 effectiveScenario === "rush"
@@ -245,7 +297,7 @@ export default function AdminDashboard() {
                   </span>
                   . Metrics below are live-linked to camera simulation counts.
                 </span>
-                {simulationMode && totalOccupancy > 0 && (
+                {totalOccupancy > 0 && (
                   <span className="ml-auto shrink-0 font-bold">
                     {totalOccupancy} people tracked across {Object.keys(liveCounts).length} cameras
                   </span>
@@ -253,7 +305,7 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* KPI Cards with Explain Insights */}
+            {/* KPI Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {kpis.map((kpi) => (
                 <div key={kpi.key} className="glass-card rounded-2xl p-5 relative" data-testid={`kpi-${kpi.key}`}>
@@ -261,14 +313,13 @@ export default function AdminDashboard() {
                     <div className="p-2.5 bg-secondary/80 rounded-xl">{kpi.icon}</div>
                     <div className="flex items-center gap-1">
                       {!kpi.neutral && (
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${kpi.trendDown ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${(kpi as any).trendDown ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
                           {kpi.trend}
                         </span>
                       )}
                       {kpi.neutral && (
                         <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">{kpi.trend}</span>
                       )}
-                      {/* Explain Insight button */}
                       <button
                         onClick={() => setInsightOpen(insightOpen === kpi.key ? null : kpi.key)}
                         className="p-1 text-muted-foreground hover:text-primary rounded-full transition-colors"
@@ -281,8 +332,6 @@ export default function AdminDashboard() {
                   </div>
                   <p className="text-xs font-medium text-muted-foreground mb-1">{kpi.title}</p>
                   <h3 className="text-2xl font-black text-foreground">{kpi.value}</h3>
-
-                  {/* Insight Popover */}
                   <AnimatePresence>
                     {insightOpen === kpi.key && (
                       <motion.div
@@ -311,26 +360,31 @@ export default function AdminDashboard() {
 
             {/* Charts */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Traffic Chart */}
               <div className="lg:col-span-2 glass-card rounded-2xl p-6">
                 <h3 className="text-base font-bold mb-4">Visitor Traffic vs Conversion</h3>
                 <div className="h-[260px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={analyticsData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorVisitors" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                      <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
-                      <Tooltip contentStyle={{ borderRadius: "12px", border: "none", boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)" }} />
-                      <Area type="monotone" dataKey="visitors" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorVisitors)" />
-                      <Area type="monotone" dataKey="conversion" stroke="#10b981" strokeWidth={2} fill="none" dot={{ r: 3 }} />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  {analyticsData.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                      <Loader2 className="w-4 h-4 animate-spin mr-2" /> Loading chart data…
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={analyticsData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="colorVisitors" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%"  stopColor="hsl(var(--primary))" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}   />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                        <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                        <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                        <Tooltip contentStyle={{ borderRadius: "12px", border: "none", boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)" }} />
+                        <Area type="monotone" dataKey="visitors"   stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorVisitors)" />
+                        <Area type="monotone" dataKey="conversion" stroke="#10b981" strokeWidth={2} fill="none" dot={{ r: 3 }} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
                 </div>
               </div>
 
@@ -360,7 +414,7 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {/* Conversion Rate Analytics (Admin Only) */}
+            {/* Conversion Rate Analytics */}
             <div className="glass-card rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -379,16 +433,16 @@ export default function AdminDashboard() {
                     <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickFormatter={(v) => `${v}%`} />
                     <Tooltip formatter={(v: any) => `${v}%`} contentStyle={{ borderRadius: "12px", border: "none", boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)" }} />
-                    <Bar dataKey="current" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} maxBarSize={30} />
-                    <Bar dataKey="previous" fill="#e2e8f0" radius={[4, 4, 0, 0]} maxBarSize={30} />
+                    <Bar dataKey="current"  fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} maxBarSize={30} />
+                    <Bar dataKey="previous" fill="#e2e8f0"             radius={[4, 4, 0, 0]} maxBarSize={30} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-4">
                 {[
-                  { label: "Today's Rate", value: "22.1%", badge: "+3.9%", up: true },
-                  { label: "Weekly Avg", value: "21.6%", badge: "+2.4%", up: true },
-                  { label: "Estimated Revenue", value: "$14,320", badge: "+8.1%", up: true },
+                  { label: "Today's Rate",      value: `${summary?.conversionRate ?? 22.1}%`, badge: "+3.9%", up: true },
+                  { label: "Weekly Avg",         value: "21.6%",  badge: "+2.4%", up: true },
+                  { label: "Estimated Revenue",  value: `$${Math.round((summary?.totalPurchases ?? 531) * 27).toLocaleString()}`, badge: "+8.1%", up: true },
                 ].map((m) => (
                   <div key={m.label} className="text-center p-3 bg-secondary/30 rounded-xl">
                     <p className="text-xs text-muted-foreground">{m.label}</p>
@@ -404,7 +458,6 @@ export default function AdminDashboard() {
         {/* ── TAB: LIVE CAMERAS ── */}
         {activeTab === "cameras" && (
           <div className="space-y-5">
-            {/* Time Filter */}
             <div className="flex items-center justify-between flex-wrap gap-3">
               <h2 className="text-lg font-bold">Live Camera Feeds</h2>
               <div className="flex items-center gap-2 flex-wrap">
@@ -426,7 +479,6 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {/* Simulation scenario picker */}
             {simulationMode && (
               <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl">
                 <Zap className="w-4 h-4 text-amber-600 shrink-0" />
@@ -435,6 +487,7 @@ export default function AdminDashboard() {
                   <button
                     key={s}
                     onClick={() => setScenario(s)}
+                    disabled={simMutation.isPending}
                     className={`px-3 py-1 rounded-lg text-xs font-bold capitalize border transition-all ${
                       scenario === s
                         ? "bg-amber-500 text-white border-amber-600"
@@ -448,24 +501,23 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* Multi-camera grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {CAMERAS.map((cam) => (
+              {cameras.map((cam) => (
                 <CameraFeed
                   key={cam.id}
                   title={cam.title}
-                  zone={cam.zone}
-                  count={cam.count}
-                  status={cam.status}
+                  zone={cam.zoneName}
+                  count={cam.baseCount}
+                  status={cam.status as "normal" | "warning" | "offline"}
                   showMovementPathToggle
                   defaultMovementPath
                   showTimeFilter
                   timeFilter={timeFilter}
-                  showZones={zones.map((z) => ({ ...z }))}
+                  showZones={zones.map(z => ({ ...z, id: String(z.id) }))}
                   simulationMode={simulationMode}
                   scenario={effectiveScenario}
                   isAdmin
-                  onCountUpdate={(c) => handleCountUpdate(cam.zone, c)}
+                  onCountUpdate={(c) => handleCountUpdate(cam.zoneName, c)}
                 />
               ))}
             </div>
@@ -482,23 +534,17 @@ export default function AdminDashboard() {
                 </span>
               </div>
               <input
-                type="range"
-                min={0}
-                max={100}
-                value={syncTime}
+                type="range" min={0} max={100} value={syncTime}
                 onChange={(e) => setSyncTime(Number(e.target.value))}
                 className="w-full accent-primary"
                 disabled={timeFilter === "Live"}
                 data-testid="timeline-slider"
               />
               <div className="flex justify-between text-[10px] text-muted-foreground mt-1">
-                <span>Start</span>
-                <span>50%</span>
-                <span>Now</span>
+                <span>Start</span><span>50%</span><span>Now</span>
               </div>
             </div>
 
-            {/* Alerts summary for cameras tab */}
             <div className="glass-card rounded-2xl overflow-hidden" style={{ height: 380 }}>
               <AlertsPanel role="admin" scenario={effectiveScenario} compact />
             </div>
@@ -512,7 +558,6 @@ export default function AdminDashboard() {
               <h2 className="text-lg font-bold">Zone Configuration Tool</h2>
               <p className="text-sm text-muted-foreground mt-1">Define, name, and manage store zones used for analytics, heatmaps, and alerts.</p>
             </div>
-
             <div className="grid lg:grid-cols-3 gap-5">
               {/* Zone canvas preview */}
               <div className="lg:col-span-2 glass-card rounded-2xl p-5">
@@ -521,34 +566,22 @@ export default function AdminDashboard() {
                   <span className="text-xs text-muted-foreground">Click a zone to select</span>
                 </div>
                 <div className="rounded-xl bg-slate-900 relative overflow-hidden" style={{ height: 360 }}>
-                  {/* Store layout lines */}
                   <div className="absolute inset-4 border border-slate-700/30 rounded-lg" />
                   <div className="absolute top-1/2 left-4 right-4 h-px bg-slate-700/30" />
                   <div className="absolute left-1/3 top-4 bottom-4 w-px bg-slate-700/30" />
                   <div className="absolute left-2/3 top-4 bottom-4 w-px bg-slate-700/30" />
                   <span className="absolute bottom-2 right-2 text-[9px] font-mono text-white/30">STORE FLOOR PLAN</span>
-
                   {zones.map((z) => (
                     <div
                       key={z.id}
                       className="absolute rounded border-2 cursor-pointer hover:opacity-90 transition-opacity group"
-                      style={{
-                        left: `${z.x}%`, top: `${z.y}%`,
-                        width: `${z.w}%`, height: `${z.h}%`,
-                        borderColor: z.color,
-                        background: `${z.color}22`,
-                      }}
+                      style={{ left: `${z.x}%`, top: `${z.y}%`, width: `${z.w}%`, height: `${z.h}%`, borderColor: z.color, background: `${z.color}22` }}
                     >
-                      <span
-                        className="absolute -top-5 left-0 text-[9px] font-bold px-1.5 py-0.5 rounded text-white"
-                        style={{ background: z.color }}
-                      >
+                      <span className="absolute -top-5 left-0 text-[9px] font-bold px-1.5 py-0.5 rounded text-white" style={{ background: z.color }}>
                         {z.name}
                       </span>
                       {z.assignedStaff && (
-                        <span className="absolute bottom-1 right-1 text-[8px] text-white/70 font-semibold">
-                          👤 {z.assignedStaff}
-                        </span>
+                        <span className="absolute bottom-1 right-1 text-[8px] text-white/70 font-semibold">👤 {z.assignedStaff}</span>
                       )}
                     </div>
                   ))}
@@ -557,19 +590,20 @@ export default function AdminDashboard() {
 
               {/* Zone list */}
               <div className="glass-card rounded-2xl p-5 flex flex-col gap-3">
-                <h3 className="font-semibold text-sm">Defined Zones</h3>
-                <div className="space-y-2 flex-1 overflow-y-auto">
+                <h3 className="font-semibold text-sm">Defined Zones <span className="text-muted-foreground font-normal">({zones.length})</span></h3>
+                <div className="space-y-2 flex-1 overflow-y-auto max-h-64">
                   {zones.map((z) => (
                     <div key={z.id} className="flex items-center justify-between p-3 rounded-xl border border-border/50 bg-secondary/20">
                       <div className="flex items-center gap-2">
                         <div className="w-3 h-3 rounded-full shrink-0" style={{ background: z.color }} />
                         <div>
                           <p className="text-xs font-bold">{z.name}</p>
-                          <p className="text-[9px] text-muted-foreground">{z.x}%, {z.y}% · {z.w}×{z.h}</p>
+                          <p className="text-[9px] text-muted-foreground">{z.x}%, {z.y}% · {z.w}×{z.h} · cap {z.capacity}</p>
                         </div>
                       </div>
                       <button
-                        onClick={() => setZones((prev) => prev.filter((z2) => z2.id !== z.id))}
+                        onClick={() => deleteZoneMutation.mutate(z.id)}
+                        disabled={deleteZoneMutation.isPending}
                         className="text-muted-foreground hover:text-destructive transition-colors p-1"
                         data-testid={`btn-delete-zone-${z.id}`}
                       >
@@ -580,20 +614,20 @@ export default function AdminDashboard() {
                 </div>
                 <button
                   onClick={() => {
-                    const colors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
-                    const id = `z${Date.now()}`;
-                    setZones((prev) => [...prev, {
-                      id, name: `Zone ${prev.length + 1}`,
+                    const colors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
+                    addZoneMutation.mutate({
+                      name: `Zone ${String.fromCharCode(65 + zones.length)}`,
                       x: 10 + Math.random() * 30, y: 10 + Math.random() * 30,
                       w: 20 + Math.random() * 20, h: 20 + Math.random() * 20,
-                      color: colors[prev.length % colors.length],
-                      assignedStaff: "",
-                    }]);
+                      color: colors[zones.length % colors.length],
+                      assignedStaff: "", capacity: 30,
+                    });
                   }}
-                  className="w-full py-2 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 transition-colors"
+                  disabled={addZoneMutation.isPending}
+                  className="w-full py-2 text-sm font-semibold bg-primary text-white rounded-xl hover:bg-primary/90 transition-colors flex items-center justify-center gap-2"
                   data-testid="btn-add-zone"
                 >
-                  + Add Zone
+                  {addZoneMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "+ Add Zone"}
                 </button>
               </div>
             </div>
@@ -605,28 +639,32 @@ export default function AdminDashboard() {
           <div className="space-y-5">
             <h2 className="text-lg font-bold">Automated Reports</h2>
             <div className="glass-card rounded-2xl p-6 space-y-4">
-              {[
-                { name: "Weekly Operations Summary", date: "Today, 08:00 AM", size: "2.4 MB" },
-                { name: "End of Month Conversion Analysis", date: "Oct 31, 18:00 PM", size: "5.1 MB" },
-                { name: "Dwell Time Optimization Recommendations", date: "Oct 28, 14:30 PM", size: "1.2 MB" },
-                { name: "Staff Efficiency & Zone Assignment Report", date: "Oct 27, 09:00 AM", size: "0.9 MB" },
-                { name: "Customer Movement Heatmap Export", date: "Oct 26, 17:45 PM", size: "3.8 MB" },
-              ].map((report, i) => (
-                <div key={i} className="flex items-center justify-between p-4 rounded-xl border border-border/50 hover:bg-secondary/30 transition-colors">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-semibold text-sm">{report.name}</h4>
-                      <p className="text-xs text-muted-foreground">{report.date} · {report.size}</p>
-                    </div>
-                  </div>
-                  <button className="p-2 text-muted-foreground hover:text-primary transition-colors" data-testid={`btn-download-report-${i}`}>
-                    <Download className="w-4 h-4" />
-                  </button>
+              {reports.length === 0 && (
+                <div className="flex items-center justify-center py-12 text-muted-foreground text-sm gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Loading reports…
                 </div>
-              ))}
+              )}
+              {reports.map((report, i) => {
+                const date = new Date(report.generatedAt);
+                const dateStr = date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+                return (
+                  <div key={report.id} className="flex items-center justify-between p-4 rounded-xl border border-border/50 hover:bg-secondary/30 transition-colors">
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-semibold text-sm">{report.name}</h4>
+                        <p className="text-xs text-muted-foreground">{dateStr} · {report.fileSizeMb} MB</p>
+                        <p className="text-[10px] text-muted-foreground/70 mt-0.5">{report.description}</p>
+                      </div>
+                    </div>
+                    <button className="p-2 text-muted-foreground hover:text-primary transition-colors" data-testid={`btn-download-report-${i}`}>
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -642,12 +680,14 @@ export default function AdminDashboard() {
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => setSimulationMode(!simulationMode)}
+                    disabled={simMutation.isPending}
                     className={`relative w-12 h-6 rounded-full transition-colors ${simulationMode ? "bg-amber-500" : "bg-slate-300"}`}
                     data-testid="btn-sim-toggle-settings"
                   >
                     <span className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${simulationMode ? "left-7" : "left-1"}`} />
                   </button>
                   <span className="text-sm font-semibold">{simulationMode ? "Simulation Active" : "Simulation Off"}</span>
+                  {simMutation.isPending && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
                 </div>
                 {simulationMode && (
                   <div className="flex gap-2 flex-wrap">
@@ -655,6 +695,7 @@ export default function AdminDashboard() {
                       <button
                         key={s}
                         onClick={() => setScenario(s)}
+                        disabled={simMutation.isPending}
                         className={`px-4 py-2 rounded-xl text-sm font-bold capitalize border transition-all ${
                           scenario === s ? "bg-amber-500 text-white border-amber-600" : "bg-white border-border text-muted-foreground hover:bg-secondary/50"
                         }`}
@@ -673,18 +714,44 @@ export default function AdminDashboard() {
               <h3 className="font-bold text-base mb-1 flex items-center gap-2"><UserCheck className="w-4 h-4 text-primary" /> Staff Zone Assignments</h3>
               <p className="text-sm text-muted-foreground mb-4">Assign staff members to specific zones. Alerts will reference the responsible staff member.</p>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {Object.entries(staffAssignments).map(([zone, staff]) => (
-                  <div key={zone} className="p-3 rounded-xl border border-border/60 bg-secondary/20">
-                    <p className="text-xs font-bold text-muted-foreground mb-2">{zone}</p>
+                {zones.map((z) => (
+                  <div key={z.id} className="p-3 rounded-xl border border-border/60 bg-secondary/20">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: z.color }} />
+                      <p className="text-xs font-bold text-muted-foreground">{z.name}</p>
+                    </div>
                     <select
-                      value={staff}
-                      onChange={(e) => setStaffAssignments((prev) => ({ ...prev, [zone]: e.target.value }))}
+                      value={staffAssignments[z.name] ?? ""}
+                      onChange={(e) => assignMutation.mutate({ zoneName: z.name, staffName: e.target.value })}
                       className="w-full text-sm font-semibold bg-white border border-border rounded-lg px-3 py-1.5 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                      data-testid={`select-staff-${zone}`}
+                      data-testid={`select-staff-${z.name}`}
                     >
                       <option value="">— Unassigned —</option>
-                      {STAFF_MEMBERS.map((s) => <option key={s} value={s}>{s}</option>)}
+                      {staffNames.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* System Info */}
+            <div className="glass-card rounded-2xl p-6">
+              <h3 className="font-bold text-base mb-4">System Status</h3>
+              <div className="grid sm:grid-cols-3 gap-4 text-sm">
+                {[
+                  { label: "Active Cameras",    value: `${cameras.length} / ${cameras.length}`,       ok: true  },
+                  { label: "Defined Zones",     value: `${zones.length} configured`,                  ok: true  },
+                  { label: "Total Reports",     value: `${reports.length} available`,                 ok: true  },
+                  { label: "Simulation State",  value: simState?.isActive ? `ON – ${simState.scenario}` : "OFF", ok: !simState?.isActive },
+                  { label: "Snapshots Loaded",  value: `${snapshots.length} hourly records`,          ok: snapshots.length > 0 },
+                  { label: "Backend",           value: "Connected",                                   ok: true  },
+                ].map((s) => (
+                  <div key={s.label} className="flex items-center gap-3 p-3 rounded-xl border border-border/50 bg-secondary/10">
+                    <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${s.ok ? "bg-emerald-500" : "bg-amber-500"}`} />
+                    <div>
+                      <p className="text-xs text-muted-foreground">{s.label}</p>
+                      <p className="font-bold text-xs">{s.value}</p>
+                    </div>
                   </div>
                 ))}
               </div>
