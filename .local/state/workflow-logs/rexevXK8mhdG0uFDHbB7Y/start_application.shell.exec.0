@@ -1,0 +1,13 @@
+
+> rest-express@1.0.0 dev
+> NODE_ENV=development tsx server/index.ts
+
+[1G[0K4:39:23 PM [express] serving on port 5000
+4:39:29 PM [express] GET /api/user/me 401 in 4ms :: {"message":"Not authenticated"}
+4:40:06 PM [express] GET /api/user/me 401 in 0ms :: {"message":"Not authenticated"}
+4:46:13 PM [express] POST /api/admin/login 200 in 4ms :: {"message":"Login successful","user":{"username":"admin","password":"password","role":"admin","id":1}}
+4:46:13 PM [express] GET /api/user/me 200 in 2ms :: {"username":"admin","password":"password","role":"admin","id":1}
+4:47:20 PM [express] POST /api/user/logout 200 in 1ms :: {"message":"Logged out"}
+4:47:20 PM [express] GET /api/user/me 401 in 1ms :: {"message":"Not authenticated"}
+4:47:29 PM [express] POST /api/staff/login 200 in 1ms :: {"message":"Login successful","user":{"username":"staff","password":"password","role":"staff","id":2}}
+4:47:29 PM [express] GET /api/user/me 200 in 2ms :: {"username":"staff","password":"password","role":"staff","id":2}

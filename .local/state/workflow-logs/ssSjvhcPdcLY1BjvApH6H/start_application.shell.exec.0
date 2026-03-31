@@ -1,0 +1,11 @@
+[1G[0K⠙[1G[0K
+> rest-express@1.0.0 dev
+> NODE_ENV=development tsx server/index.ts
+
+[1G[0K⠙[1G[0K4:55:13 PM [express] serving on port 5000
+4:55:23 PM [express] GET /api/user/me 401 in 2ms :: {"message":"Not authenticated"}
+4:58:01 PM [express] GET /api/user/me 401 in 0ms :: {"message":"Not authenticated"}
+4:58:28 PM [express] POST /api/admin/login 200 in 2ms :: {"message":"Login successful","user":{"username":"admin","password":"password","role":"admin","id":1}}
+4:58:30 PM [express] GET /api/user/me 200 in 2ms :: {"username":"admin","password":"password","role":"admin","id":1}
+4:58:34 PM [express] POST /api/admin/login 200 in 0ms :: {"message":"Login successful","user":{"username":"admin","password":"password","role":"admin","id":1}}
+4:58:49 PM [express] GET /api/user/me 304 in 1ms :: {"username":"admin","password":"password","role":"admin","id":1}
